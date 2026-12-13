@@ -1,0 +1,55 @@
+# Weekly proof that this repo still builds from GitHub alone, the same way
+# REBUILD.md step 4 (in bozcode-django, config/REBUILD.md) rebuilds it after
+# losing the server: Go from the toolchain line in go.mod; apps with a
+# build.sh also compile their TypeScript and run its tests.
+#
+# Runs once a week and when started by hand (Actions tab > Run workflow).
+# The nightly backup pushes do not start it. A failed run emails the owner.
+name: Weekly rebuild from GitHub
+
+on:
+  schedule:
+    - cron: "40 10 * * 0"   # Sundays 10:40 UTC (04:40 Central)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go (toolchain line in go.mod)
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Node (TypeScript apps)
+        if: hashFiles('build.sh') != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install TypeScript 5.9.3 (TypeScript apps)
+        if: hashFiles('build.sh') != ''
+        run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/ts" typescript@5.9.3
+
+      - name: Build the way REBUILD.md does
+        env:
+          TSC: ${{ runner.temp }}/ts/node_modules/.bin/tsc
+        run: |
+          go version
+          if [ -f build.sh ]; then
+            bash build.sh
+          else
+            go vet ./...
+            go test ./...
+            go build -trimpath -o "$RUNNER_TEMP/app" .
+          fi
